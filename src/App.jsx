@@ -302,7 +302,13 @@ export default function App() {
 
   const connectedList = useMemo(() => [player1Name, player2Name, ...spectators.map(s => s.name)].filter(Boolean), [player1Name, player2Name, spectators]);
   const mySecretName = role === 'player' ? characters.find(c => c.id === player2SecretId)?.name || '' : characters.find(c => c.id === player1SecretId)?.name || '';
-  const rouletteCharacter = characters[rouletteIndex] || null;
+  const rouletteCharacter1 = rouletteRunning
+    ? (characters[rouletteIndex] || null)
+    : (characters.find(c => c.id === player1SecretId) || null);
+  const rouletteCharacter2 = rouletteRunning
+    ? (characters[(rouletteIndex + Math.max(1, Math.floor(characters.length / 2))) % Math.max(characters.length, 1)] || null)
+    : (characters.find(c => c.id === player2SecretId) || null);
+  const rouletteCharacter = role === 'player' ? rouletteCharacter2 : rouletteCharacter1;
 
   useEffect(() => {
     if (screen !== 'roulette' || !rouletteRunning || characters.length === 0) return;
@@ -593,14 +599,14 @@ export default function App() {
                   <Card>
                     <div className="card-title mb12">Sorteo Jugador 1</div>
                     <div className="roulette-wrap">
-                      {rouletteCharacter ? <div className="roulette-card"><CharacterTile character={rouletteCharacter} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
+                      {rouletteCharacter1 ? <div className="roulette-card"><CharacterTile character={rouletteCharacter1} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
                     </div>
                     {secretsAssigned ? <div className="result-box mt12"><div className="muted small">Jugador 1</div><div>{characters.find(c => c.id === player1SecretId)?.name || '—'}</div></div> : null}
                   </Card>
                   <Card>
                     <div className="card-title mb12">Sorteo Jugador 2</div>
                     <div className="roulette-wrap">
-                      {rouletteCharacter ? <div className="roulette-card"><CharacterTile character={rouletteCharacter} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
+                      {rouletteCharacter2 ? <div className="roulette-card"><CharacterTile character={rouletteCharacter2} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
                     </div>
                     {secretsAssigned ? <div className="result-box mt12"><div className="muted small">Jugador 2</div><div>{characters.find(c => c.id === player2SecretId)?.name || '—'}</div></div> : null}
                   </Card>
