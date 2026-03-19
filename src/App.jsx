@@ -587,19 +587,34 @@ export default function App() {
 
         {screen === 'roulette' && (
           <div className="main-grid">
-            <Card>
-              <div className="card-title mb12">Sorteo</div>
-              <div className="roulette-wrap">
-                {rouletteCharacter ? <div className="roulette-card"><CharacterTile character={rouletteCharacter} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
-              </div>
-              {secretsAssigned && role === 'spectator' && (
-                <div className="two-cols mt12">
-                  <div className="result-box"><div className="muted small">Jugador 1</div><div>{characters.find(c => c.id === player1SecretId)?.name || '—'}</div></div>
-                  <div className="result-box"><div className="muted small">Jugador 2</div><div>{characters.find(c => c.id === player2SecretId)?.name || '—'}</div></div>
+            <div className="stack gap16">
+              {role === 'spectator' ? (
+                <div className="two-cols">
+                  <Card>
+                    <div className="card-title mb12">Sorteo Jugador 1</div>
+                    <div className="roulette-wrap">
+                      {rouletteCharacter ? <div className="roulette-card"><CharacterTile character={rouletteCharacter} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
+                    </div>
+                    {secretsAssigned ? <div className="result-box mt12"><div className="muted small">Jugador 1</div><div>{characters.find(c => c.id === player1SecretId)?.name || '—'}</div></div> : null}
+                  </Card>
+                  <Card>
+                    <div className="card-title mb12">Sorteo Jugador 2</div>
+                    <div className="roulette-wrap">
+                      {rouletteCharacter ? <div className="roulette-card"><CharacterTile character={rouletteCharacter} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
+                    </div>
+                    {secretsAssigned ? <div className="result-box mt12"><div className="muted small">Jugador 2</div><div>{characters.find(c => c.id === player2SecretId)?.name || '—'}</div></div> : null}
+                  </Card>
                 </div>
+              ) : (
+                <Card>
+                  <div className="card-title mb12">Sorteo</div>
+                  <div className="roulette-wrap">
+                    {rouletteCharacter ? <div className="roulette-card"><CharacterTile character={rouletteCharacter} crossed={false} onToggle={() => {}} readOnly spinning={rouletteRunning} /></div> : <div className="muted">No hay personajes.</div>}
+                  </div>
+                  {secretsAssigned ? <div className="result-box mt12"><div className="muted small">Tu personaje</div><div>{mySecretName || '—'}</div></div> : null}
+                </Card>
               )}
-              {secretsAssigned && role !== 'spectator' && <div className="result-box mt12"><div className="muted small">Tu personaje</div><div>{mySecretName || '—'}</div></div>}
-            </Card>
+            </div>
             <div className="stack gap16">
               <Card><div className="card-title mb12">Conectados</div><div className="stack gap8">{connectedList.map((n,i) => <div className="presence" key={`${n}-${i}`}>{n}</div>)}</div></Card>
               <Card>
@@ -612,7 +627,8 @@ export default function App() {
           </div>
         )}
 
-        {screen === 'game' && role !== 'spectator' && (
+
+{screen === 'game' && role !== 'spectator' && (
           <div className="main-grid">
             <Board title="Tu tablero" subtitle="Solo tú puedes ver tu personaje." secretName={mySecretName} characters={characters} crossedIds={role === 'player' ? player2Crossed : player1Crossed} onToggle={(id) => role === 'player' ? toggleCross('player2', player2Crossed, id, setPlayer2Crossed) : toggleCross('player1', player1Crossed, id, setPlayer1Crossed)} />
             <Card><div className="card-title mb12">Conectados</div><div className="stack gap8">{connectedList.map((n,i) => <div className="presence" key={`${n}-${i}`}>{n}</div>)}</div></Card>
