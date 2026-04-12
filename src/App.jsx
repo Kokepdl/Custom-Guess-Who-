@@ -20,6 +20,12 @@ const FRAME_ASPECT = 0.74;
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const roomCode = () => Math.random().toString(36).slice(2, 7).toUpperCase();
+const transparentDragImage = (() => {
+  if (typeof Image === 'undefined') return null;
+  const img = new Image();
+  img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  return img;
+})();
 const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 
 function getImagePlacementStyle(imageAspect = 1, zoom = 1, panX = 0, panY = 0, frameAspect = FRAME_ASPECT) {
@@ -140,11 +146,32 @@ function InviteBox({ roomCode, joinCode, setJoinCode, showJoinInput=false }) {
 }
 
 
-function CharacterTile({ character, crossed, onToggle, readOnly=false, spinning=false }) {
+function CharacterTile({
+  character,
+  crossed,
+  onToggle,
+  readOnly=false,
+  spinning=false,
+  className='',
+  mainClassName='',
+  draggable=false,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd
+}) {
   const style = getImagePlacementStyle(character.imageAspect ?? 1, character.zoom || 1, character.panX ?? 0, character.panY ?? 0);
   return (
-    <div className={`tile ${crossed ? 'crossed' : ''} ${spinning ? 'spinning' : ''}`}>
-      <button className="tile-main" onClick={readOnly ? undefined : onToggle}>
+    <div className={`tile ${crossed ? 'crossed' : ''} ${spinning ? 'spinning' : ''} ${className}`}>
+      <button
+        className={`tile-main ${mainClassName}`}
+        onClick={readOnly ? undefined : onToggle}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+      >
         <div className="tile-image-wrap">
           {character.image ? <img src={character.image} alt={character.name} className="tile-image" style={style} draggable={false} /> : <div className="tile-empty">🖼️</div>}
         </div>
@@ -155,7 +182,7 @@ function CharacterTile({ character, crossed, onToggle, readOnly=false, spinning=
   );
 }
 
-function Board({ title, secretName, subtitle, characters, crossedIds, onToggle, readOnly=false }) {
+function Board({ title, secretName, subtitle, characters, crossedIds, onToggle, readOnly=false, gridCols=7 }) {
   return (
     <Card>
       <div className="board-head">
@@ -166,7 +193,7 @@ function Board({ title, secretName, subtitle, characters, crossedIds, onToggle, 
         {secretName ? <div className="secret-pill">{secretName}</div> : null}
       </div>
       {characters.length === 0 ? <div className="empty-state">No hay personajes todavía.</div> : (
-        <div className="grid-chars">
+        <div className="grid-chars" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
           {characters.map(c => <CharacterTile key={c.id} character={c} crossed={crossedIds.includes(c.id)} onToggle={() => onToggle(c.id)} readOnly={readOnly} />)}
         </div>
       )}
@@ -267,7 +294,8 @@ function CharacterEditor({ open, onClose, initialCharacter, onSave }) {
 
 export default function App() {
   const [screen, setScreen] = useState('home');
-  const [room, setRoom] = useState(roomCode());
+  const [homeRoomCode] = useState(roomCode());
+  const [room, setRoom] = useState(homeRoomCode);
   const [joinCode, setJoinCode] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('host');
@@ -298,10 +326,24 @@ export default function App() {
   const [rouletteRunning, setRouletteRunning] = useState(false);
   const [secretsAssigned, setSecretsAssigned] = useState(false);
   const [error, setError] = useState('');
+  const [gridCols, setGridCols] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem('guesswho_gridcols_v1');
+      const parsed = raw ? Number(raw) : 7;
+      return Number.isFinite(parsed) ? Math.min(12, Math.max(6, parsed)) : 7;
+    } catch {
+      return 7;
+    }
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const dragCharacterId = useRef(null);
   const clientId = useRef(uid()).current;
 
   const connectedList = useMemo(() => [player1Name, player2Name, ...spectators.map(s => s.name)].filter(Boolean), [player1Name, player2Name, spectators]);
   const mySecretName = role === 'player' ? characters.find(c => c.id === player2SecretId)?.name || '' : characters.find(c => c.id === player1SecretId)?.name || '';
+  const mySecretCharacter = role === 'player'
+    ? (characters.find(c => c.id === player2SecretId) || null)
+    : (characters.find(c => c.id === player1SecretId) || null);
   const rouletteCharacter1 = rouletteRunning
     ? (characters[rouletteIndex] || null)
     : (characters.find(c => c.id === player1SecretId) || null);
@@ -323,6 +365,10 @@ export default function App() {
   }, [presets]);
 
   useEffect(() => {
+    try { window.localStorage.setItem('guesswho_gridcols_v1', String(gridCols)); } catch {}
+  }, [gridCols]);
+
+  useEffect(() => {
     if (screen === 'home' || !room) return;
     const roomRef = doc(db, 'rooms', room);
     const charsRef = collection(db, 'rooms', room, 'characters');
@@ -338,7 +384,13 @@ export default function App() {
       setRouletteRunning(!!d.rouletteRunning);
       setSecretsAssigned(!!d.secretsAssigned);
     });
-    const unsubChars = onSnapshot(query(charsRef), (snap) => setCharacters(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+    const unsubChars = onSnapshot(query(charsRef), (snap) =>
+      setCharacters(
+        snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999))
+      )
+    );
     const unsubPresence = onSnapshot(query(presenceRef), (snap) => {
       const all = snap.docs.map(d => d.data());
       setPlayer1Name(all.find(x => x.role === 'host')?.name || 'Jugador 1');
@@ -357,7 +409,7 @@ export default function App() {
   };
 
   const createRoom = async () => {
-    const code = roomCode();
+    const code = homeRoomCode;
     setRoom(code); setRole('host'); setError('');
     await setDoc(doc(db, 'rooms', code), { code, createdAt: serverTimestamp(), hostName: name.trim() || 'Host', status: 'lobby', player1SecretId: null, player2SecretId: null, rouletteRunning: false, secretsAssigned: false, activePresetName: '' }, { merge: true });
     await setDoc(doc(db, 'rooms', code, 'boards', 'player1'), { crossedIds: [] });
@@ -377,7 +429,9 @@ export default function App() {
   };
 
   const saveCharacter = async (character) => {
-    await setDoc(doc(db, 'rooms', room, 'characters', character.id), character);
+    const isEditing = !!editingCharacter;
+    const nextOrder = isEditing ? (editingCharacter.order ?? 0) : characters.length;
+    await setDoc(doc(db, 'rooms', room, 'characters', character.id), { ...character, order: nextOrder }, { merge: true });
     setEditorOpen(false);
     setEditingCharacter(null);
   };
@@ -403,8 +457,8 @@ export default function App() {
     const snap = await getDocs(charsCol);
     await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
     await Promise.all(
-      preset.characters.map(character =>
-        setDoc(doc(db, 'rooms', room, 'characters', character.id), character)
+      preset.characters.map((character, index) =>
+        setDoc(doc(db, 'rooms', room, 'characters', character.id), { ...character, order: index })
       )
     );
     setActivePreset(presetName);
@@ -464,6 +518,27 @@ export default function App() {
   };
 
   const removeCharacter = async (id) => { await deleteDoc(doc(db, 'rooms', room, 'characters', id)); };
+
+  const persistCharacterOrder = async (nextCharacters) => {
+    setCharacters(nextCharacters);
+    await Promise.all(
+      nextCharacters.map((character, index) =>
+        setDoc(doc(db, 'rooms', room, 'characters', character.id), { order: index }, { merge: true })
+      )
+    );
+  };
+
+  const moveCharacter = async (dragId, targetId) => {
+    if (!dragId || !targetId || dragId === targetId) return;
+    const next = [...characters];
+    const from = next.findIndex((c) => c.id === dragId);
+    const to = next.findIndex((c) => c.id === targetId);
+    if (from === -1 || to === -1) return;
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    await persistCharacterOrder(next);
+  };
+
   const toggleCross = async (playerDoc, current, id, setState) => {
     const next = current.includes(id) ? current.filter(x => x !== id) : [...current, id];
     setState(next);
@@ -483,7 +558,7 @@ export default function App() {
     }, 2200);
   };
 
-  const leaveToHome = () => { setScreen('home'); setRole('host'); setRoom(roomCode()); setJoinCode(''); setError(''); };
+  const leaveToHome = () => { setScreen('home'); setRole('host'); setRoom(homeRoomCode); setJoinCode(''); setError(''); };
   const goBack = async () => {
     const roomRef = doc(db, 'rooms', room);
     if (screen === 'game') await updateDoc(roomRef, { status: 'roulette' });
@@ -500,8 +575,27 @@ export default function App() {
             <h1>Guess Who</h1>
           </div>
           <div className="topbar-right">
-            {screen !== 'home' && <div className="secret-pill">Sala {room}</div>}
+            {screen !== 'home' && (
+              <>
+                <div className="secret-pill">Sala {room}</div>
+                <button className="icon-gear topbar-gear" onClick={() => setSettingsOpen(v => !v)} aria-label="Ajustes de cuadrícula">⚙</button>
+              </>
+            )}
             {screen !== 'home' && <SecondaryButton onClick={leaveToHome}>Cerrar partida</SecondaryButton>}
+            {screen !== 'home' && settingsOpen ? (
+              <div className="settings-popover">
+                <div className="muted small">Tamaño de cuadrícula: {gridCols} columnas</div>
+                <input
+                  className="range-input"
+                  type="range"
+                  min="6"
+                  max="12"
+                  step="1"
+                  value={gridCols}
+                  onChange={(e) => setGridCols(Number(e.target.value))}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -519,7 +613,7 @@ export default function App() {
                 </div>
               </div>
             </Card>
-            <InviteBox roomCode={room} joinCode={joinCode} setJoinCode={setJoinCode} showJoinInput />
+            <InviteBox roomCode={screen === 'home' ? homeRoomCode : room} joinCode={joinCode} setJoinCode={setJoinCode} showJoinInput />
           </div>
         )}
 
@@ -563,19 +657,37 @@ export default function App() {
                   </div>
                 )}
                 {characters.length ? (
-                  <div className="grid-chars mt12">
-                    {characters.map(c => (
-                      <div key={c.id} className="stack gap8">
-                        <CharacterTile character={c} crossed={false} onToggle={() => {}} readOnly />
-                        {role === 'host' && (
-                          <div className="char-actions">
-                            <SecondaryButton onClick={() => { setEditingCharacter(c); setEditorOpen(true); }}>Editar</SecondaryButton>
-                            <SecondaryButton onClick={() => removeCharacter(c.id)}>Quitar</SecondaryButton>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    {role === 'host' && <div className="muted small mt12">Arrastra las tarjetas para acomodarlas como quieras.</div>}
+                    <div className="grid-chars mt12" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
+                      {characters.map(c => (
+                        <div
+                          key={c.id}
+                          className={`stack gap8 drag-card ${gridCols >= 9 ? 'drag-card-dense' : ''}`}
+                        >
+                          <CharacterTile
+                            character={c}
+                            crossed={false}
+                            onToggle={() => {}}
+                            readOnly
+                            className="drag-tile-shell"
+                            mainClassName="drag-handle"
+                            draggable={role === 'host'}
+                            onDragStart={(e) => { dragCharacterId.current = c.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.dropEffect = 'move'; if (transparentDragImage) e.dataTransfer.setDragImage(transparentDragImage, 0, 0); e.currentTarget.classList.add('dragging'); }}
+                            onDragOver={(e) => { if (role === 'host') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+                            onDrop={async (e) => { e.preventDefault(); if (role === 'host') await moveCharacter(dragCharacterId.current, c.id); }}
+                            onDragEnd={(e) => { e.currentTarget.classList.remove('dragging'); }}
+                          />
+                          {role === 'host' && (
+                            <div className={`char-actions ${gridCols >= 9 ? "compact" : ""}`}>
+                              <SecondaryButton onClick={() => { setEditingCharacter(c); setEditorOpen(true); }}>Editar</SecondaryButton>
+                              <SecondaryButton onClick={() => removeCharacter(c.id)}>Quitar</SecondaryButton>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 ) : <div className="empty-state mt12">Aún no hay personajes.</div>}
               </Card>
             </div>
@@ -636,15 +748,73 @@ export default function App() {
 
 {screen === 'game' && role !== 'spectator' && (
           <div className="main-grid">
-            <Board title="Tu tablero" subtitle="Solo tú puedes ver tu personaje." secretName={mySecretName} characters={characters} crossedIds={role === 'player' ? player2Crossed : player1Crossed} onToggle={(id) => role === 'player' ? toggleCross('player2', player2Crossed, id, setPlayer2Crossed) : toggleCross('player1', player1Crossed, id, setPlayer1Crossed)} />
-            <Card><div className="card-title mb12">Conectados</div><div className="stack gap8">{connectedList.map((n,i) => <div className="presence" key={`${n}-${i}`}>{n}</div>)}</div></Card>
+            <Board
+              title="Tu tablero"
+              subtitle="Solo tú puedes ver tu personaje."
+              secretName=""
+              characters={characters}
+              crossedIds={role === 'player' ? player2Crossed : player1Crossed}
+              onToggle={(id) => role === 'player' ? toggleCross('player2', player2Crossed, id, setPlayer2Crossed) : toggleCross('player1', player1Crossed, id, setPlayer1Crossed)}
+              gridCols={gridCols}
+            />
+            <div className="stack gap16">
+              <Card>
+                <div className="card-title mb12">Tu personaje</div>
+                {mySecretCharacter ? (
+                  <div className="secret-preview">
+                    <div className="secret-preview-image">
+                      <img
+                        src={mySecretCharacter.image}
+                        alt={mySecretCharacter.name}
+                        className="tile-image"
+                        style={getImagePlacementStyle(mySecretCharacter.imageAspect ?? 1, mySecretCharacter.zoom || 1, mySecretCharacter.panX ?? 0, mySecretCharacter.panY ?? 0)}
+                        draggable={false}
+                      />
+                    </div>
+                    <div className="secret-preview-name">{mySecretCharacter.name}</div>
+                  </div>
+                ) : <div className="muted">Aún no hay personaje asignado.</div>}
+              </Card>
+              <Card><div className="card-title mb12">Conectados</div><div className="stack gap8">{connectedList.map((n,i) => <div className="presence" key={`${n}-${i}`}>{n}</div>)}</div></Card>
+            </div>
           </div>
         )}
 
         {screen === 'game' && role === 'spectator' && (
-          <div className="two-cols">
-            <Board title="Jugador 1" subtitle="Vista completa para espectadores" secretName={characters.find(c => c.id === player1SecretId)?.name || ''} characters={characters} crossedIds={player1Crossed} onToggle={() => {}} readOnly />
-            <Board title="Jugador 2" subtitle="Vista completa para espectadores" secretName={characters.find(c => c.id === player2SecretId)?.name || ''} characters={characters} crossedIds={player2Crossed} onToggle={() => {}} readOnly />
+          <div className="stack gap16">
+            <div className="spectator-secret-row">
+              <Card>
+                <div className="card-title mb12">Secreto Jugador 1</div>
+                <div className="spectator-secret-card">
+                  {characters.find(c => c.id === player1SecretId) ? (
+                    <CharacterTile
+                      character={characters.find(c => c.id === player1SecretId)}
+                      crossed={false}
+                      onToggle={() => {}}
+                      readOnly
+                    />
+                  ) : <div className="muted">Sin personaje</div>}
+                </div>
+              </Card>
+              <Card>
+                <div className="card-title mb12">Secreto Jugador 2</div>
+                <div className="spectator-secret-card">
+                  {characters.find(c => c.id === player2SecretId) ? (
+                    <CharacterTile
+                      character={characters.find(c => c.id === player2SecretId)}
+                      crossed={false}
+                      onToggle={() => {}}
+                      readOnly
+                    />
+                  ) : <div className="muted">Sin personaje</div>}
+                </div>
+              </Card>
+            </div>
+
+            <div className="two-cols">
+              <Board title="Jugador 1" subtitle="Vista completa para espectadores" secretName={characters.find(c => c.id === player1SecretId)?.name || ''} characters={characters} crossedIds={player1Crossed} onToggle={() => {}} readOnly gridCols={gridCols} />
+              <Board title="Jugador 2" subtitle="Vista completa para espectadores" secretName={characters.find(c => c.id === player2SecretId)?.name || ''} characters={characters} crossedIds={player2Crossed} onToggle={() => {}} readOnly gridCols={gridCols} />
+            </div>
           </div>
         )}
 
